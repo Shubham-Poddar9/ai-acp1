@@ -1,58 +1,88 @@
-import pyaudio
-import wave
-import speech_recognition as sr
-import numpy as np
-import matplotlib.pyplot as plt
 
-rate = 16000
-chunk = 1024
-frames = []
+import streamlit as st
+from openai import OpenAI
 
-p = pyaudio.PyAudio()
-stream = p.open(format=pyaudio.paInt16, channels=1, rate=rate,
-                input=True, frames_per_buffer=chunk)
+API_KEY = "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"
 
-print("Speak now. Press Enter to stop.")
+client = OpenAI(
+    api_key=API_KEY,
+    base_url="https://api.groq.com/openai/v1"
+)
 
-import threading
-stop = False
+Model = "openai/gpt-oss-20b"
 
-def stop_recording():
-    global stop
-    input()
-    stop = True
+def gen(prompt):
+    try:
+        response = client.chat.completions.create(
+            model=Model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You are a friendly AI Teaching Assistant. Explain concepts in simple language with clear examples."
+                },
+                {
+                    "role": "user",
+                    "content": prompt
+                }
+            ],
+            temperature=0.5,
+            max_tokens=512
+        )
+        return response.choices[0].message.content
 
-threading.Thread(target=stop_recording).start()
+    except Exception as e:
+        return f"Error: {e}"
 
-while not stop:
-    frames.append(stream.read(chunk))
 
-stream.stop_stream()
-stream.close()
-p.terminate()
+st.set_page_config(
+    page_title="AI Teaching Assistant",
+    page_icon="🎓",
+    layout="centered"
+)
 
-data = b"".join(frames)
+st.title("🎓 AI Teaching Assistant")
+st.write("Ask questions and learn different subjects with AI!")
 
-with wave.open("my_audio.wav", "wb") as f:
-    f.setnchannels(1)
-    f.setsampwidth(2)
-    f.setframerate(rate)
-    f.writeframes(data)
+if "history" not in st.session_state:
+    st.session_state.history = []
 
-recognizer = sr.Recognizer()
-audio = sr.AudioData(data, rate, 2)
+subject = st.selectbox(
+    "Choose a subject",
+    ["General", "Mathematics", "Science", "Computer Science", "English", "History"]
+)
 
-try:
-    text = recognizer.recognize_google(audio)
-    print("Transcription:", text)
-except:
-    print("Could not understand audio.")
+question = st.text_area("Enter your question")
 
-samples = np.frombuffer(data, dtype=np.int16)
-time = np.linspace(0, len(samples) / rate, len(samples))
+if st.button("Generate Answer"):
+    if question.strip():
+        prompt = f"Subject: {subject}\nQuestion: {question}"
 
-plt.plot(time, samples)
-plt.title("Voice Waveform")
-plt.xlabel("Time (seconds)")
-plt.ylabel("Amplitude")
-plt.show()
+        with st.spinner("Generating your answer..."):
+            answer = gen(prompt)
+
+        st.session_state.history.insert(
+            0,
+            {"question": question, "answer": answer}
+        )
+
+        st.success("Answer generated successfully!")
+
+    else:
+        st.warning("Please enter a question.")
+
+if st.session_state.history:
+    st.markdown("### AI Answer")
+
+    st.write(st.session_state.history[0]["answer"])
+
+    st.divider()
+
+    st.markdown("### Conversation History")
+
+    for i, chat in enumerate(st.session_state.history, 1):
+        with st.expander(f"Question {i}: {chat['question']}"):
+            st.write(chat["answer"])
+
+    if st.button("Clear Conversation"):
+        st.session_state.history = []
+        st.rerun()
