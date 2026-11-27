@@ -1,70 +1,81 @@
-import speech_recognition as sr
-from googletrans import Translator
-import pyttsx3
 
+import io
+import requests
+import streamlit as st
+from huggingface_hub import InferenceClient
 
-def speak(text):
-    engine = pyttsx3.init()
-    engine.setProperty("rate", 170)
-    engine.setProperty("volume", 1.0)
-    engine.say(text)
-    engine.runAndWait()
-    engine.stop()
+st.set_page_config(page_title="AI Image Generator", page_icon="🎨")
 
+st.title("🎨 Safe AI Image Generator")
+st.write("Generate images safely using AI.")
 
-def listen():
-    recognizer = sr.Recognizer()
+HF_API_KEY = st.secrets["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"]
 
-    with sr.Microphone() as source:
-        print("Listening...")
-        recognizer.adjust_for_ambient_noise(source)
-        audio = recognizer.listen(source)
+client = InferenceClient(
+    provider="auto",
+    api_key=HF_API_KEY
+)
 
+MODELS = {
+    "SDXL Lightning": "ByteDance/SDXL-Lightning",
+    "SDXL Base": "stabilityai/stable-diffusion-xl-base-1.0",
+    "SDXL Turbo": "stabilityai/sdxl-turbo",
+    "Stable Diffusion 1.5": "runwayml/stable-diffusion-v1-5"
+}
+
+def check_prompt(prompt):
     try:
-        text = recognizer.recognize_google(audio)
-        print("You said:", text)
-        return text
+        response = requests.post(
+            "https://filters-zeta.vercel.app/api/filter",
+            json={"prompt": prompt},
+            timeout=10
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data.get("ok", False), data.get("reason", "")
+    except Exception:
+        return False, "Safety check unavailable."
 
-    except sr.UnknownValueError:
-        print("Sorry, I could not understand you.")
-        return ""
+model_name = st.selectbox("Choose Model", list(MODELS.keys()))
+prompt = st.text_area("Enter Image Description")
 
-    except sr.RequestError:
-        print("Speech recognition service is unavailable.")
-        return ""
+if st.button("🎨 Generate Image", use_container_width=True):
 
+    if not prompt.strip():
+        st.warning("Please enter a prompt.")
 
-def translate(text, language):
-    translator = Translator()
-    result = translator.translate(text, dest=language)
-    return result.text
+    elif len(prompt) > 1000:
+        st.warning("Prompt must be under 1000 characters.")
 
+    else:
+        with st.spinner("Checking prompt safety..."):
+            safe, reason = check_prompt(prompt.strip())
 
-def main():
-    print("Welcome to Voice Translation Assistant")
+        if not safe:
+            st.error(reason or "Prompt blocked by safety filter.")
 
-    language = input(
-        "Enter language code (es=Spanish, fr=French, hi=Hindi, "
-        "de=German, ja=Japanese): "
-    )
+        else:
+            try:
+                with st.spinner("Generating image..."):
+                    image = client.text_to_image(
+                        prompt=prompt.strip(),
+                        model=MODELS[model_name]
+                    )
 
-    while True:
-        choice = input("\nPress Enter to speak or type exit: ")
+                st.success("Image generated successfully!")
+                st.image(image, use_container_width=True)
 
-        if choice.lower() == "exit":
-            print("Assistant stopped")
-            break
+                buffer = io.BytesIO()
+                image.save(buffer, format="PNG")
 
-        text = listen()
+                st.download_button(
+                    "📥 Download Image",
+                    buffer.getvalue(),
+                    "generated_image.png",
+                    "image/png"
+                )
 
-        if text == "":
-            continue
+            except Exception as e:
+                st.error(f"Generation failed: {e}")
 
-        translated_text = translate(text, language)
-
-        print("Translated text:", translated_text)
-
-        speak(translated_text)
-
-
-main()
+st.caption("Powered by Streamlit and Hugging Face 🛡️")
