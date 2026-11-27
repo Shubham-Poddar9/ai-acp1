@@ -9,7 +9,7 @@ st.set_page_config(page_title="AI Image Generator", page_icon="🎨")
 st.title("🎨 Safe AI Image Generator")
 st.write("Generate images safely using AI.")
 
-HF_API_KEY = st.secrets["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"]
+HF_API_KEY =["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"]
 
 client = InferenceClient(
     provider="auto",
